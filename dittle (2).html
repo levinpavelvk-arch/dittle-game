@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Dittle — настольная дуэль кубиков</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --board-wood:#5b4634;
+    --board-wood-dark:#43331f;
+    --board-line: rgba(255,244,220,.10);
+    --cell-light:#7a5f45;
+    --cell-dark:#6b4f38;
+    --ink:#f2e9d8;
+    --ink-dim:#c9b898;
+    --panel:#2c2117;
+    --panel-2:#372a1c;
+    --accent:#e0a13a;
+    --a-color:#c94b3f;   /* игрок A — терракотовый красный */
+    --a-color-dark:#8f2f26;
+    --b-color:#2f7d8c;   /* игрок B — глубокий бирюзовый */
+    --b-color-dark:#1c4e58;
+    --good:#7fae62;
+    --danger:#c94b3f;
+    --radius:14px;
+    font-family: 'Georgia', 'Iowan Old Style', serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: radial-gradient(ellipse at top, #241b12 0%, #14100b 70%);
+    color:var(--ink);
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:18px 12px 40px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1{
+    font-size:clamp(24px,5vw,34px);
+    letter-spacing:.06em;
+    margin:4px 0 2px;
+    font-weight:400;
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
+  h1 .pip-die{width:28px;height:28px;}
+  .subtitle{color:var(--ink-dim);font-size:13px;margin-bottom:14px;letter-spacing:.03em;font-style:italic;}
+
+  .modebar{
+    display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;justify-content:center;
+  }
+  button{
+    font-family:inherit;
+    cursor:pointer;
+    border-radius:999px;
+    border:1px solid rgba(242,233,216,.25);
+    background:var(--panel-2);
+    color:var(--ink);
+    padding:9px 18px;
+    font-size:14px;
+    letter-spacing:.03em;
+    transition:.15s ease;
+  }
+  button:hover{border-color:var(--accent);color:var(--accent);}
+  button.active{background:var(--accent);color:#241b12;border-color:var(--accent);font-weight:bold;}
+  button.ghost{background:transparent;}
+  button:disabled{opacity:.35;cursor:default;}
+
+  .layout{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:10px;
+    width:100%;
+    max-width:560px;
+  }
+
+  .side-panel{
+    width:100%;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    background:var(--panel);
+    border-radius:10px;
+    padding:9px 16px;
+    border:1px solid rgba(242,233,216,.08);
+    transition:.2s;
+  }
+  .side-panel.turn{
+    border-color:var(--accent);
+    box-shadow:0 0 0 1px var(--accent), 0 0 14px -2px var(--accent);
+  }
+  .side-name{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.03em;}
+  .swatch{width:13px;height:13px;border-radius:3px;display:inline-block;}
+  .side-sum{font-size:20px;font-variant-numeric:tabular-nums;font-weight:bold;}
+  .side-sum small{font-size:11px;font-weight:normal;color:var(--ink-dim);margin-left:4px;}
+
+  .board-wrap{
+    width:100%;
+    aspect-ratio:1/1;
+    background:linear-gradient(160deg,var(--board-wood),var(--board-wood-dark));
+    border-radius:16px;
+    padding:16px;
+    box-shadow:0 14px 30px -10px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,244,220,.08);
+  }
+  .board{
+    width:100%;
+    height:100%;
+    display:grid;
+    grid-template-columns:repeat(7,1fr);
+    grid-template-rows:repeat(7,1fr);
+    gap:3px;
+    border-radius:8px;
+    overflow:visible;
+  }
+  .cell{
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:var(--cell-light);
+  }
+  .cell.dark{background:var(--cell-dark);}
+  .cell.base-a{ box-shadow: inset 0 0 0 2px rgba(201,75,63,.35); }
+  .cell.base-b{ box-shadow: inset 0 0 0 2px rgba(47,125,140,.35); }
+  .cell.reachable{
+    cursor:pointer;
+    background:color-mix(in srgb, var(--accent) 14%, var(--cell-light));
+  }
+  .cell.dark.reachable{ background:color-mix(in srgb, var(--accent) 14%, var(--cell-dark)); }
+  .cell.selected{box-shadow: inset 0 0 0 3px var(--accent); z-index:5;}
+  .cell.clickable-own{cursor:pointer;}
+
+  /* ---- move indicator icons on reachable cells ---- */
+  .move-icons{
+    position:absolute;
+    inset:0;
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    pointer-events:none;
+    z-index:3;
+  }
+  .move-icon{
+    font-size:15px;
+    line-height:1;
+    font-weight:bold;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:20px;height:20px;
+    border-radius:50%;
+    color:#1b140d;
+  }
+  .move-icon.tilt{
+    background:var(--accent);
+    box-shadow:0 0 6px 0 rgba(224,161,58,.8);
+  }
+  .move-icon.jump{
+    background:#e9d9a8;
+    color:#4a3a1e;
+    border:2px solid var(--accent);
+    font-size:13px;
+  }
+
+  /* die that will be hopped over by the selected piece */
+  .cell.jump-through .pip-die{
+    outline:2px dashed var(--accent);
+    outline-offset:2px;
+    animation:pulseJump 1.1s ease-in-out infinite;
+  }
+  @keyframes pulseJump{
+    0%,100%{outline-color:var(--accent);}
+    50%{outline-color:#fff2cf;}
+  }
+
+  /* ---- side-face indicator ring around the selected die ---- */
+  .side-face{
+    position:absolute;
+    z-index:8;
+    min-width:19px;
+    height:19px;
+    padding:0 3px;
+    border-radius:999px;
+    background:var(--ink);
+    color:#241b12;
+    border:2px solid var(--accent);
+    font-size:11.5px;
+    font-weight:bold;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow:0 2px 5px rgba(0,0,0,.5);
+    pointer-events:none;
+  }
+  .side-face.sf-top{top:0;left:50%;transform:translate(-50%,-50%);}
+  .side-face.sf-bottom{bottom:0;left:50%;transform:translate(-50%,50%);}
+  .side-face.sf-left{left:0;top:50%;transform:translate(-50%,-50%);}
+  .side-face.sf-right{right:0;top:50%;transform:translate(50%,-50%);}
+
+  .pip-die{
+    width:78%;
+    height:78%;
+    border-radius:18%;
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    grid-template-rows:repeat(3,1fr);
+    padding:12%;
+    box-shadow:0 3px 6px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.15);
+    transition:transform .12s ease;
+  }
+  .pip-die.owner-A{background:linear-gradient(150deg,var(--a-color),var(--a-color-dark));}
+  .pip-die.owner-B{background:linear-gradient(150deg,var(--b-color),var(--b-color-dark));}
+  .pip{border-radius:50%;background:var(--ink);align-self:center;justify-self:center;width:60%;height:60%;opacity:0;}
+  .pip.on{opacity:1;}
+  .die-cell{width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
+
+  .status{
+    min-height:44px;
+    width:100%;
+    text-align:center;
+    font-size:14.5px;
+    color:var(--ink);
+    background:var(--panel);
+    border-radius:10px;
+    padding:9px 14px;
+    border:1px solid rgba(242,233,216,.08);
+    line-height:1.4;
+  }
+  .status b{color:var(--accent);}
+  .status .danger{color:var(--danger);}
+  .status .good{color:var(--good);}
+
+  .controls{display:flex;gap:8px;margin-top:2px;}
+
+  .rules-toggle{
+    margin-top:16px;
+    font-size:13px;
+    color:var(--ink-dim);
+    text-decoration:underline;
+    cursor:pointer;
+    background:none;
+    border:none;
+    padding:4px;
+  }
+  .rules-box{
+    max-width:560px;
+    width:100%;
+    background:var(--panel);
+    border-radius:10px;
+    padding:16px 18px;
+    margin-top:10px;
+    font-size:13.5px;
+    line-height:1.55;
+    color:var(--ink-dim);
+    border:1px solid rgba(242,233,216,.08);
+    display:none;
+  }
+  .rules-box.open{display:block;}
+  .rules-box h3{color:var(--ink);margin:12px 0 4px;font-size:14px;}
+  .rules-box h3:first-child{margin-top:0;}
+  .rules-box ul{margin:4px 0 4px 18px;padding:0;}
+
+  .overlay{
+    position:fixed;inset:0;background:rgba(10,8,5,.78);
+    display:none;align-items:center;justify-content:center;z-index:50;padding:20px;
+  }
+  .overlay.open{display:flex;}
+  .modal{
+    background:var(--panel-2);
+    border:1px solid var(--accent);
+    border-radius:16px;
+    padding:26px 26px 20px;
+    max-width:380px;
+    text-align:center;
+  }
+  .modal h2{margin:0 0 10px;font-weight:400;font-size:22px;letter-spacing:.03em;}
+  .modal .score-row{display:flex;justify-content:space-between;font-size:14px;margin:6px 0;padding:4px 8px;}
+  .modal button{margin-top:14px;}
+
+  @media (max-width:420px){
+    .side-sum{font-size:17px;}
+    .side-name{font-size:12.5px;}
+  }
+
+  /* ---- online / invite panel ---- */
+  .online-panel{
+    width:100%;
+    max-width:560px;
+    background:var(--panel);
+    border:1px solid rgba(242,233,216,.1);
+    border-radius:10px;
+    padding:12px 16px;
+    margin-bottom:12px;
+    font-size:13.5px;
+  }
+  .online-panel .row{
+    display:flex;
+    gap:8px;
+    flex-wrap:wrap;
+    align-items:center;
+    margin-top:8px;
+  }
+  .online-panel input[type=text]{
+    font-family:inherit;
+    flex:1;
+    min-width:140px;
+    padding:8px 10px;
+    border-radius:8px;
+    border:1px solid rgba(242,233,216,.25);
+    background:var(--panel-2);
+    color:var(--ink);
+    font-size:13.5px;
+  }
+  .online-panel .link-box{
+    display:flex;
+    gap:6px;
+    align-items:center;
+    background:var(--panel-2);
+    border-radius:8px;
+    padding:8px 10px;
+    word-break:break-all;
+    flex:1;
+  }
+  .online-note{color:var(--ink-dim); font-size:12.5px; margin-top:6px;}
+  .online-note.warn{color:#e2b25a;}
+  .role-badge{
+    display:inline-flex;align-items:center;gap:5px;
+    font-size:12.5px;padding:3px 10px;border-radius:999px;
+    border:1px solid rgba(242,233,216,.25);
+  }
+</style>
+</head>
+<body>
+
+  <h1>Dittle</h1>
+  <div class="subtitle">наклоняй и прыгай кубиками — по мотивам настольной игры Dittle Dice Battle</div>
+
+  <div class="modebar">
+    <button id="localModeBtn" class="active">Локально вдвоём</button>
+    <button id="onlineModeBtn">По ссылке (онлайн)</button>
+  </div>
+
+  <div class="modebar" id="ruleModeBar">
+    <button id="modeClassic" class="active">Классический Dittle</button>
+    <button id="modeClash">Dittle Clash ⚡</button>
+    <button id="newGame" class="ghost">Новая игра</button>
+  </div>
+
+  <div class="online-panel" id="onlinePanel" style="display:none;">
+    <div id="onlineSetup">
+      <div>Прямое P2P-соединение между браузерами — без сервера и регистрации. Создайте игру и отправьте ссылку другу в Telegram, либо вставьте код, который прислали вам.</div>
+      <div class="row">
+        <button id="createRoomBtn">Создать игру (ходить первым)</button>
+        <input type="text" id="joinCodeInput" placeholder="код от друга (например AB12)">
+        <button id="joinRoomBtn" class="ghost">Присоединиться</button>
+      </div>
+      <div class="online-note" id="onlineWarning" style="display:none;"></div>
+    </div>
+    <div id="onlineActive" style="display:none;">
+      <div class="row">
+        <span class="role-badge" id="roleBadge">—</span>
+        <span id="onlineStatusLine"></span>
+      </div>
+      <div class="row" id="inviteRow" style="display:none;">
+        <div class="link-box"><span id="inviteLink"></span></div>
+        <button id="copyLinkBtn" class="ghost">Скопировать</button>
+      </div>
+      <div class="row">
+        <button id="leaveRoomBtn" class="ghost">Покинуть игру</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="side-panel" id="panelB">
+      <div class="side-name"><span class="swatch" style="background:var(--b-color)"></span>Игрок B (бирюзовый)</div>
+      <div class="side-sum" id="sumB">0<small>сумма верхних граней</small></div>
+    </div>
+
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+    </div>
+
+    <div class="side-panel" id="panelA">
+      <div class="side-name"><span class="swatch" style="background:var(--a-color)"></span>Игрок A (терракотовый)</div>
+      <div class="side-sum" id="sumA">0<small>сумма верхних граней</small></div>
+    </div>
+
+    <div class="status" id="status">Ход игрока A. Выберите свой кубик.</div>
+  </div>
+
+  <button class="rules-toggle" id="rulesToggle">Показать краткие правила ▾</button>
+  <div class="rules-box" id="rulesBox">
+    <h3>Классический Dittle</h3>
+    <ul>
+      <li><b style="color:var(--ink)">Наклон</b> — кубик катится на одну клетку вперёд или вбок, верхняя грань меняется.</li>
+      <li><b style="color:var(--ink)">Прыжок</b> — кубик перепрыгивает через один или несколько кубиков подряд (свои или чужие), верхняя грань не меняется. За один ход можно сначала наклонить кубик один раз, а затем продолжить прыжками.</li>
+      <li>Назад и по диагонали ходить нельзя.</li>
+      <li>Игра заканчивается, когда один из игроков доводит все 7 кубиков до дальнего ряда соперника. Побеждает тот, у кого <b style="color:var(--ink)">сумма</b> верхних граней кубиков в этом ряду больше — не обязательно тот, кто пришёл первым!</li>
+    </ul>
+    <h3>Dittle Clash (быстрый режим)</h3>
+    <ul>
+      <li>Только наклоны — прыжков нет.</li>
+      <li>Побеждает тот, чей кубик первым доберётся до дальнего ряда соперника.</li>
+      <li>Если кубик наступает на клетку соперника — кубик с меньшим числом снимается с доски. При равенстве снимаются оба.</li>
+      <li>Если кубик окружён двумя и более кубиками соперника — его число сравнивается с суммой окружающих; проигравшая сторона снимается (при равенстве — все).</li>
+    </ul>
+    <h3>Подсказки на поле</h3>
+    <ul>
+      <li>При выборе кубика вокруг него появляются четыре бейджа — значения боковых граней (сверху/снизу/слева/справа), которые не видны сверху.</li>
+      <li><span class="move-icon tilt" style="width:16px;height:16px;font-size:11px;display:inline-flex;vertical-align:middle;">↑</span> одинарная стрелка — клетка достижима <b style="color:var(--ink)">наклоном</b>, стрелка указывает направление переката.</li>
+      <li><span class="move-icon jump" style="width:16px;height:16px;font-size:10px;display:inline-flex;vertical-align:middle;">⇒</span> двойная стрелка — клетка достижима <b style="color:var(--ink)">прыжком</b> в этом направлении. Если клетка доступна разными способами, все значки показываются вместе.</li>
+      <li>Кубики с пульсирующей пунктирной рамкой — те, через которые пройдёт прыжок выбранного кубика.</li>
+    </ul>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2 id="modalTitle">Игра окончена</h2>
+      <div id="modalBody"></div>
+      <button id="modalClose">Играть снова</button>
+    </div>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+  const ROWS=7, COLS=7;
+  const PIP_PATTERNS = {
+    1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8]
+  };
+
+  let mode = 'classic'; // 'classic' | 'clash'
+  let board, current, selected, gameOver;
+
+  // ====== ONLINE (P2P via PeerJS/WebRTC) SYNC STATE ======
+  // Соединение идёт напрямую между браузерами (WebRTC). Публичный сервер PeerJS используется
+  // только для первого «знакомства» — регистрация, аккаунт или карта не нужны.
+  let peer=null, dataConnection=null, peerConnected=false;
+  let onlineActive=false, myRole=null, roomId=null;
+  let lastResultReason=null, lastResultWinner=null;
+
+  function freshDie(owner){
+    return {owner, top:6, bottom:1, front:4, back:3, left:2, right:5};
+  }
+
+  function rollForward(d){ return {top:d.back, front:d.top, bottom:d.front, back:d.bottom, left:d.left, right:d.right}; }
+  function rollLeft(d){ return {top:d.right, left:d.top, bottom:d.left, right:d.bottom, front:d.front, back:d.back}; }
+  function rollRight(d){ return {top:d.left, right:d.top, bottom:d.right, left:d.bottom, front:d.front, back:d.back}; }
+
+  function forwardDelta(owner){ return owner==='A' ? {dr:-1,dc:0} : {dr:1,dc:0}; }
+  const LEFT_D = {dr:0,dc:-1};
+  const RIGHT_D = {dr:0,dc:1};
+
+  function opponentBaseRow(owner){ return owner==='A' ? 0 : ROWS-1; }
+  function ownBaseRow(owner){ return owner==='A' ? ROWS-1 : 0; }
+
+  function inBounds(r,c){ return r>=0 && r<ROWS && c>=0 && c<COLS; }
+
+  function setupGame(){
+    board = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+    for(let c=0;c<COLS;c++){
+      board[ROWS-1][c] = freshDie('A');
+      board[0][c] = freshDie('B');
+    }
+    current = 'A';
+    selected = null;
+    gameOver = false;
+    setStatus(`Ход игрока <b>A</b>. Выберите свой кубик.`);
+    render();
+    checkForcedSkip();
+  }
+
+  function cloneDie(d){ return {owner:d.owner, top:d.top,bottom:d.bottom,front:d.front,back:d.back,left:d.left,right:d.right}; }
+
+  function dirArrow(dr,dc,double){
+    if(dr===-1) return double?'⇑':'↑';
+    if(dr===1) return double?'⇓':'↓';
+    if(dc===-1) return double?'⇐':'←';
+    if(dc===1) return double?'⇒':'→';
+    return '';
+  }
+
+  function addArrival(map,key,arr){
+    const tag = arr.type+'|'+arr.dr+'|'+arr.dc;
+    let list = map.get(key);
+    if(!list){ list=[]; map.set(key,list); }
+    if(!list.some(a=>a.type+'|'+a.dr+'|'+a.dc===tag)) list.push(arr);
+  }
+
+  // ---------- MOVE GENERATION (classic) ----------
+  function getReachableClassic(row,col){
+    const startDie = board[row][col];
+    const owner = startDie.owner;
+    const fwd = forwardDelta(owner);
+    const dirs = [fwd, LEFT_D, RIGHT_D];
+    const rollFns = [rollForward, rollLeft, rollRight];
+
+    const results = new Map();     // key -> {tilted, die}  (used to actually execute a move)
+    const arrivals = new Map();    // key -> [{type:'tilt'|'jump', dr, dc}]  (used for icons)
+    const jumpThrough = new Set(); // "r,c" of dice that get hopped over by some path
+    const visited = new Set([row+','+col]);
+    const queue = [{row,col,tilted:false,die:startDie}];
+
+    while(queue.length){
+      const st = queue.shift();
+      for(let i=0;i<dirs.length;i++){
+        const d = dirs[i];
+        // tilt (only if not tilted yet this move)
+        if(!st.tilted){
+          const nr = st.row+d.dr, nc = st.col+d.dc;
+          if(inBounds(nr,nc) && board[nr][nc]===null){
+            const key = nr+','+nc;
+            const newDie = rollFns[i](st.die);
+            addArrival(arrivals,key,{type:'tilt',dr:d.dr,dc:d.dc});
+            if(!visited.has(key)){
+              visited.add(key);
+              results.set(key,{tilted:true, die:newDie});
+              queue.push({row:nr,col:nc,tilted:true,die:newDie});
+            }
+          }
+        }
+        // jump (any time, orientation unchanged)
+        const mr = st.row+d.dr, mc = st.col+d.dc;
+        const lr = st.row+2*d.dr, lc = st.col+2*d.dc;
+        if(inBounds(mr,mc) && inBounds(lr,lc) && board[mr][mc]!==null && board[lr][lc]===null){
+          const key = lr+','+lc;
+          jumpThrough.add(mr+','+mc);
+          addArrival(arrivals,key,{type:'jump',dr:d.dr,dc:d.dc});
+          if(!visited.has(key)){
+            visited.add(key);
+            results.set(key,{tilted:st.tilted, die:st.die});
+            queue.push({row:lr,col:lc,tilted:st.tilted,die:st.die});
+          }
+        }
+      }
+    }
+    return {results, arrivals, jumpThrough};
+  }
+
+  // ---------- MOVE GENERATION (clash: single tilt step only) ----------
+  function getReachableClash(row,col){
+    const startDie = board[row][col];
+    const owner = startDie.owner;
+    const fwd = forwardDelta(owner);
+    const dirs = [fwd, LEFT_D, RIGHT_D];
+    const rollFns = [rollForward, rollLeft, rollRight];
+    const results = new Map();
+    const arrivals = new Map();
+    for(let i=0;i<dirs.length;i++){
+      const d = dirs[i];
+      const nr = row+d.dr, nc = col+d.dc;
+      if(!inBounds(nr,nc)) continue;
+      const occ = board[nr][nc];
+      if(occ && occ.owner===owner) continue; // blocked by own die
+      const newDie = rollFns[i](startDie);
+      const key = nr+','+nc;
+      results.set(key, {tilted:true, die:newDie, clash: !!occ});
+      addArrival(arrivals,key,{type:'tilt',dr:d.dr,dc:d.dc});
+    }
+    return {results, arrivals, jumpThrough:new Set()};
+  }
+
+  function getReachable(row,col){
+    return mode==='classic' ? getReachableClassic(row,col) : getReachableClash(row,col);
+  }
+
+  function playerHasAnyMove(owner){
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      const d = board[r][c];
+      if(d && d.owner===owner){
+        if(getReachable(r,c).results.size>0) return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------- EXECUTE MOVE ----------
+  function executeMove(fromR,fromC,toR,toC,info){
+    const mover = board[fromR][fromC];
+    const owner = mover.owner;
+    board[fromR][fromC] = null;
+
+    let logExtra = '';
+
+    if(mode==='clash' && info.clash){
+      const defender = board[toR][toC];
+      const atk = info.die.top, def = defender.top;
+      if(atk>def){
+        board[toR][toC] = {owner, top:info.die.top, bottom:info.die.bottom, front:info.die.front, back:info.die.back, left:info.die.left, right:info.die.right};
+        logExtra = ` Столкновение: ${atk} против ${def} — кубик соперника снят!`;
+      } else if(atk<def){
+        board[toR][toC] = defender; // stays
+        logExtra = ` Столкновение: ${atk} против ${def} — ваш кубик снят!`;
+      } else {
+        board[toR][toC] = null;
+        logExtra = ` Столкновение: ${atk} = ${def} — оба кубика сняты!`;
+      }
+    } else {
+      board[toR][toC] = {owner, top:info.die.top, bottom:info.die.bottom, front:info.die.front, back:info.die.back, left:info.die.left, right:info.die.right};
+    }
+
+    let surroundLog = '';
+    if(mode==='clash'){
+      surroundLog = resolveSurrounded();
+    }
+
+    return logExtra + surroundLog;
+  }
+
+  function neighbors(r,c){
+    return [[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([rr,cc])=>inBounds(rr,cc));
+  }
+
+  function resolveSurrounded(){
+    const toRemove = new Set();
+    let log = '';
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      const d = board[r][c];
+      if(!d) continue;
+      const opp = neighbors(r,c).map(([rr,cc])=>board[rr][cc]).filter(n=>n && n.owner!==d.owner);
+      if(opp.length>=2){
+        const sum = opp.reduce((s,n)=>s+n.top,0);
+        if(d.top < sum){
+          toRemove.add(r+','+c);
+          log += ` Кубик (${d.top}) окружён и раздавлен суммой ${sum}!`;
+        } else if(d.top === sum){
+          toRemove.add(r+','+c);
+          neighbors(r,c).forEach(([rr,cc])=>{
+            const n = board[rr][cc];
+            if(n && n.owner!==d.owner) toRemove.add(rr+','+cc);
+          });
+          log += ` Ничья в окружении (${d.top} = ${sum}) — все кубики сняты!`;
+        }
+      }
+    }
+    toRemove.forEach(key=>{
+      const [r,c] = key.split(',').map(Number);
+      board[r][c] = null;
+    });
+    return log;
+  }
+
+  // ---------- SCORING ----------
+  function liveSum(owner){
+    let s=0;
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      const d = board[r][c];
+      if(d && d.owner===owner) s+=d.top;
+    }
+    return s;
+  }
+  function baseRowSum(owner){
+    const row = opponentBaseRow(owner);
+    let s=0;
+    for(let c=0;c<COLS;c++){
+      const d = board[row][c];
+      if(d && d.owner===owner) s+=d.top;
+    }
+    return s;
+  }
+  function countInOpponentBase(owner){
+    const row = opponentBaseRow(owner);
+    let n=0;
+    for(let c=0;c<COLS;c++){
+      const d = board[row][c];
+      if(d && d.owner===owner) n++;
+    }
+    return n;
+  }
+
+  // ---------- RENDER ----------
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const sumAEl = document.getElementById('sumA');
+  const sumBEl = document.getElementById('sumB');
+  const panelA = document.getElementById('panelA');
+  const panelB = document.getElementById('panelB');
+
+  function makeDieDOM(die){
+    const wrap = document.createElement('div');
+    wrap.className = 'pip-die owner-'+die.owner;
+    const pattern = PIP_PATTERNS[die.top];
+    for(let i=0;i<9;i++){
+      const p = document.createElement('div');
+      p.className = 'pip'+(pattern.includes(i)?' on':'');
+      wrap.appendChild(p);
+    }
+    return wrap;
+  }
+
+  function makeSideFaceBadge(cls,value){
+    const b = document.createElement('div');
+    b.className = 'side-face '+cls;
+    b.textContent = value;
+    return b;
+  }
+
+  function render(){
+    boardEl.innerHTML='';
+    const info = selected ? getReachable(selected.row,selected.col) : null;
+    const reach = info ? info.results : new Map();
+    const arrivals = info ? info.arrivals : new Map();
+    const jumpThrough = info ? info.jumpThrough : new Set();
+
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        const cell = document.createElement('div');
+        cell.className = 'cell '+(((r+c)%2===0)?'light':'dark');
+        if(r===0) cell.classList.add('base-b');
+        if(r===ROWS-1) cell.classList.add('base-a');
+        const key = r+','+c;
+        const isSel = selected && selected.row===r && selected.col===c;
+        if(isSel) cell.classList.add('selected');
+        if(reach.has(key)) cell.classList.add('reachable');
+        if(jumpThrough.has(key)) cell.classList.add('jump-through');
+
+        const die = board[r][c];
+        if(die){
+          const cellInner = document.createElement('div');
+          cellInner.className='die-cell';
+          cellInner.appendChild(makeDieDOM(die));
+          cell.appendChild(cellInner);
+          if(die.owner===current && !gameOver) cell.classList.add('clickable-own');
+
+          // side-face indicator ring on the selected die
+          if(isSel){
+            const topVal = die.owner==='A' ? die.front : die.back;
+            const bottomVal = die.owner==='A' ? die.back : die.front;
+            cell.appendChild(makeSideFaceBadge('sf-top', topVal));
+            cell.appendChild(makeSideFaceBadge('sf-bottom', bottomVal));
+            cell.appendChild(makeSideFaceBadge('sf-left', die.left));
+            cell.appendChild(makeSideFaceBadge('sf-right', die.right));
+          }
+        }
+
+        // tilt / jump route icons
+        if(arrivals.has(key)){
+          const iconsWrap = document.createElement('div');
+          iconsWrap.className='move-icons';
+          arrivals.get(key).forEach(arr=>{
+            const icon = document.createElement('span');
+            icon.className = 'move-icon '+(arr.type==='tilt'?'tilt':'jump');
+            icon.textContent = dirArrow(arr.dr,arr.dc, arr.type==='jump');
+            icon.title = arr.type==='tilt' ? 'Наклон (перекат)' : 'Прыжок';
+            iconsWrap.appendChild(icon);
+          });
+          cell.appendChild(iconsWrap);
+        }
+
+        cell.addEventListener('click', ()=>onCellClick(r,c));
+        boardEl.appendChild(cell);
+      }
+    }
+    sumAEl.innerHTML = liveSum('A')+'<small>сумма верхних граней</small>';
+    sumBEl.innerHTML = liveSum('B')+'<small>сумма верхних граней</small>';
+    panelA.classList.toggle('turn', current==='A' && !gameOver);
+    panelB.classList.toggle('turn', current==='B' && !gameOver);
+  }
+
+  function setStatus(html){ statusEl.innerHTML = html; }
+
+  function onCellClick(r,c){
+    if(gameOver) return;
+    if(onlineActive){
+      if(!peerConnected) return; // соединение ещё не установлено
+      if(myRole !== current) return; // не ваш ход
+    }
+    const die = board[r][c];
+
+    if(selected){
+      if(selected.row===r && selected.col===c){
+        selected = null; render();
+        setStatus(`Ход игрока <b>${current}</b>. Выберите свой кубик.`);
+        return;
+      }
+      const reach = getReachable(selected.row, selected.col).results;
+      const key = r+','+c;
+      if(reach.has(key)){
+        const info = reach.get(key);
+        const extra = executeMove(selected.row, selected.col, r, c, info);
+        selected = null;
+        const finished = checkWin(current);
+        if(!finished){
+          setStatus(`Ход игрока <b>${current}</b> выполнен.${extra?(' <span class="'+(extra.includes('сняты')||extra.includes('снят')?'danger':'good')+'">'+extra+'</span>'):''}`);
+          switchTurn();
+        }
+        render();
+        if(onlineActive) sendState();
+        return;
+      }
+      if(die && die.owner===current){
+        selected = {row:r,col:c};
+        render();
+        maybeNoMoveMsg();
+        return;
+      }
+      // invalid click, keep selection
+      return;
+    } else {
+      if(die && die.owner===current){
+        const reach = getReachable(r,c).results;
+        if(reach.size===0){
+          setStatus(`Этому кубику некуда ходить. Выберите другой.`);
+          return;
+        }
+        selected = {row:r,col:c};
+        render();
+      }
+    }
+  }
+
+  function maybeNoMoveMsg(){
+    const reach = getReachable(selected.row, selected.col).results;
+    if(reach.size===0){
+      setStatus(`Этому кубику некуда ходить. Выберите другой.`);
+    }
+  }
+
+  function switchTurn(){
+    current = current==='A' ? 'B' : 'A';
+    setStatus(`Ход игрока <b>${current}</b>. Выберите свой кубик.`);
+    checkForcedSkip();
+  }
+
+  function checkForcedSkip(){
+    if(gameOver) return;
+    if(!playerHasAnyMove(current)){
+      const other = current==='A' ? 'B' : 'A';
+      if(!playerHasAnyMove(other)){
+        endGameByScore('Ни у кого нет ходов');
+        return;
+      }
+      setStatus(`У игрока <b>${current}</b> нет доступных ходов — ход пропущен.`);
+      current = other;
+      render();
+      setTimeout(()=>{ setStatus(`Ход игрока <b>${current}</b>. Выберите свой кубик.`); }, 900);
+      checkForcedSkip();
+    }
+  }
+
+  function checkWin(mover){
+    if(mode==='classic'){
+      if(countInOpponentBase(mover)===7){
+        finishClassic();
+        return true;
+      }
+      return false;
+    } else {
+      const row = opponentBaseRow(mover);
+      for(let c=0;c<COLS;c++){
+        const d = board[row][c];
+        if(d && d.owner===mover){
+          finishClash(mover);
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  function finishClassic(){
+    gameOver = true;
+    const sA = baseRowSum('A'), sB = baseRowSum('B');
+    let winner, note;
+    if(sA>sB){ winner='A'; } else if(sB>sA){ winner='B'; } else { winner=null; }
+    note = winner ? `Игрок <b>${winner}</b> побеждает по сумме очков в ряду соперника!` : `Ничья по сумме очков!`;
+    lastResultReason='classic'; lastResultWinner=winner;
+    render();
+    showModal('Партия окончена',
+      `<div class="score-row"><span>Игрок A — очки в ряду соперника</span><b>${sA}</b></div>
+       <div class="score-row"><span>Игрок B — очки в ряду соперника</span><b>${sB}</b></div>
+       <p style="margin-top:10px">${note}</p>`);
+  }
+
+  function finishClash(winner){
+    gameOver = true;
+    lastResultReason='clash'; lastResultWinner=winner;
+    render();
+    showModal('Клэш завершён!', `<p>Кубик игрока <b>${winner}</b> первым достиг ряда соперника — победа!</p>`);
+  }
+
+  function endGameByScore(reason){
+    gameOver = true;
+    const sA = liveSum('A'), sB = liveSum('B');
+    let winner = sA>sB ? 'A' : (sB>sA ? 'B' : null);
+    lastResultReason='noMoves'; lastResultWinner=winner;
+    render();
+    showModal('Партия окончена', `<p>${reason}.</p>
+      <div class="score-row"><span>Сумма A</span><b>${sA}</b></div>
+      <div class="score-row"><span>Сумма B</span><b>${sB}</b></div>
+      <p>${winner?`Победитель по сумме: <b>${winner}</b>`:'Ничья'}</p>`);
+  }
+
+  function showModal(title, bodyHtml){
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = bodyHtml;
+    document.getElementById('overlay').classList.add('open');
+  }
+
+  // ====== ONLINE SYNC (P2P, PeerJS — без сервера и регистрации) ======
+  // PeerJS использует бесплатный публичный брокер только для первого «рукопожатия»
+  // между браузерами; сами ходы идут напрямую peer-to-peer (WebRTC data channel).
+
+  function onlineNote(text, isWarn){
+    const el = document.getElementById('onlineWarning');
+    el.textContent = text;
+    el.className = 'online-note'+(isWarn?' warn':'');
+    el.style.display = text ? 'block' : 'none';
+  }
+
+  function generateRoomCode(){
+    const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s='';
+    for(let i=0;i<4;i++) s+=chars[Math.floor(Math.random()*chars.length)];
+    return s;
+  }
+
+  function boardToCells(b){
+    const cells={};
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      const d=b[r][c];
+      if(d) cells[r+'_'+c] = {owner:d.owner, top:d.top, bottom:d.bottom, front:d.front, back:d.back, left:d.left, right:d.right};
+    }
+    return cells;
+  }
+  function cellsToBoard(cells){
+    const b = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+    Object.keys(cells||{}).forEach(key=>{
+      const [r,c] = key.split('_').map(Number);
+      if(inBounds(r,c)) b[r][c] = cells[key];
+    });
+    return b;
+  }
+
+  function checkPeerJsLoaded(){
+    if(typeof Peer === 'undefined'){
+      onlineNote('⚠ Не удалось загрузить библиотеку P2P-соединения (проверьте интернет и перезагрузите страницу).', true);
+      return false;
+    }
+    return true;
+  }
+
+  function createRoom(){
+    if(!checkPeerJsLoaded()) return;
+    onlineNote('',false);
+    myRole = 'A';
+    setupGame(); // свежая расстановка в уже выбранном режиме (Classic/Clash)
+    spawnPeer(generateRoomCode(), true);
+  }
+
+  function spawnPeer(code, isCreator){
+    roomId = code;
+    if(peer){ try{peer.destroy();}catch(e){} }
+    peer = isCreator ? new Peer('dittle-'+code) : new Peer();
+
+    peer.on('open', ()=>{
+      if(isCreator){
+        showInviteLink(location.origin+location.pathname+'?peer='+code);
+        setStatus('Ссылка готова — отправьте её другу в Telegram. Ожидаем подключения…');
+      }
+    });
+
+    peer.on('connection', c=>{
+      dataConnection = c;
+      myRole = 'A';
+      wireConnection();
+    });
+
+    peer.on('error', err=>{
+      if(err.type==='unavailable-id' && isCreator){
+        spawnPeer(generateRoomCode(), true); // код занят — пробуем другой
+      } else {
+        onlineNote('Ошибка P2P-соединения ('+err.type+'). Проверьте интернет и попробуйте ещё раз.', true);
+      }
+    });
+  }
+
+  function joinRoom(codeRaw){
+    if(!checkPeerJsLoaded()) return;
+    const code = (codeRaw||'').trim().toUpperCase().replace(/^DITTLE-/,'');
+    if(!code){ onlineNote('Введите код от друга.', true); return; }
+    onlineNote('',false);
+    myRole = 'B';
+    setupGame();
+    enterOnlineActiveView();
+    document.getElementById('onlineStatusLine').textContent = 'Подключаемся…';
+    if(peer){ try{peer.destroy();}catch(e){} }
+    peer = new Peer();
+    peer.on('open', ()=>{
+      dataConnection = peer.connect('dittle-'+code, {reliable:true});
+      wireConnection();
+    });
+    peer.on('error', err=>{
+      onlineNote('Не удалось подключиться ('+err.type+'). Проверьте код и интернет-соединение.', true);
+    });
+  }
+
+  function wireConnection(){
+    dataConnection.on('open', ()=>{
+      onlineActive = true;
+      peerConnected = true;
+      enterOnlineActiveView();
+      document.getElementById('onlineStatusLine').textContent = 'Соперник подключён.';
+      if(myRole==='A') sendState(); // хозяин игры делится свежей расстановкой
+      setStatus(myRole===current ? `Соединение установлено — ваш ход! Вы играете за <b>Игрока ${current}</b>.` : `Соединение установлено — ход соперника.`);
+    });
+    dataConnection.on('data', data=>{ applyRemoteState(data); });
+    dataConnection.on('close', ()=>{
+      peerConnected = false;
+      onlineNote('Соперник отключился. Чтобы сыграть ещё раз — создайте новую игру или комнату заново.', true);
+      setStatus('Соединение с соперником потеряно.');
+    });
+    dataConnection.on('error', err=>{
+      onlineNote('Ошибка соединения: '+err, true);
+    });
+  }
+
+  function sendState(){
+    if(!onlineActive || !dataConnection || !dataConnection.open) return;
+    dataConnection.send({
+      mode, current, gameOver,
+      cells: boardToCells(board),
+      resultReason: gameOver ? lastResultReason : null,
+      resultWinner: gameOver ? lastResultWinner : null
+    });
+  }
+
+  function applyRemoteState(val){
+    const wasOver = gameOver;
+    mode = val.mode || mode;
+    current = val.current || current;
+    board = cellsToBoard(val.cells);
+    gameOver = !!val.gameOver;
+    selected = null;
+
+    document.getElementById('modeClassic').classList.toggle('active', mode==='classic');
+    document.getElementById('modeClash').classList.toggle('active', mode==='clash');
+
+    render();
+
+    if(gameOver && !wasOver){
+      if(val.resultReason==='clash') finishClash(val.resultWinner);
+      else if(val.resultReason==='noMoves') endGameByScore('Ни у кого нет ходов');
+      else finishClassic();
+    } else if(!gameOver){
+      document.getElementById('onlineStatusLine').textContent = 'Соперник подключён.';
+      setStatus(myRole===current ? `Ваш ход! Вы играете за <b>Игрока ${current}</b>.` : `Ход соперника (<b>Игрок ${current}</b>) — ждите.`);
+    }
+  }
+
+  function showInviteLink(link){
+    enterOnlineActiveView();
+    document.getElementById('inviteLink').textContent = link;
+    document.getElementById('inviteRow').style.display = 'flex';
+  }
+
+  function enterOnlineActiveView(){
+    onlineActive = true;
+    document.getElementById('onlineSetup').style.display='none';
+    document.getElementById('onlineActive').style.display='block';
+    document.getElementById('ruleModeBar').style.display='none';
+    document.getElementById('roleBadge').textContent = 'Вы играете за: Игрок '+myRole;
+  }
+
+  function leaveRoom(){
+    if(dataConnection){ try{dataConnection.close();}catch(e){} dataConnection=null; }
+    if(peer){ try{peer.destroy();}catch(e){} peer=null; }
+    onlineActive=false; peerConnected=false; myRole=null; roomId=null;
+    document.getElementById('onlineSetup').style.display='block';
+    document.getElementById('onlineActive').style.display='none';
+    document.getElementById('inviteRow').style.display='none';
+    document.getElementById('ruleModeBar').style.display='flex';
+    onlineNote('',false);
+    history.replaceState(null,'',location.pathname);
+    setupGame();
+  }
+
+  document.getElementById('modalClose').addEventListener('click', ()=>{
+    document.getElementById('overlay').classList.remove('open');
+    if(!onlineActive) setupGame();
+  });
+
+  document.getElementById('newGame').addEventListener('click', ()=>{ if(!onlineActive) setupGame(); });
+
+  document.getElementById('modeClassic').addEventListener('click', ()=>{
+    if(onlineActive) return;
+    mode='classic';
+    document.getElementById('modeClassic').classList.add('active');
+    document.getElementById('modeClash').classList.remove('active');
+    setupGame();
+  });
+  document.getElementById('modeClash').addEventListener('click', ()=>{
+    if(onlineActive) return;
+    mode='clash';
+    document.getElementById('modeClash').classList.add('active');
+    document.getElementById('modeClassic').classList.remove('active');
+    setupGame();
+  });
+
+  document.getElementById('rulesToggle').addEventListener('click', (e)=>{
+    const box = document.getElementById('rulesBox');
+    box.classList.toggle('open');
+    e.target.textContent = box.classList.contains('open') ? 'Скрыть правила ▴' : 'Показать краткие правила ▾';
+  });
+
+  // ---- online panel wiring ----
+  document.getElementById('localModeBtn').addEventListener('click', ()=>{
+    document.getElementById('localModeBtn').classList.add('active');
+    document.getElementById('onlineModeBtn').classList.remove('active');
+    document.getElementById('onlinePanel').style.display='none';
+    if(onlineActive) leaveRoom();
+  });
+  document.getElementById('onlineModeBtn').addEventListener('click', ()=>{
+    document.getElementById('onlineModeBtn').classList.add('active');
+    document.getElementById('localModeBtn').classList.remove('active');
+    document.getElementById('onlinePanel').style.display='block';
+  });
+  document.getElementById('createRoomBtn').addEventListener('click', ()=>{
+    createRoom();
+  });
+  document.getElementById('joinRoomBtn').addEventListener('click', ()=>{
+    joinRoom(document.getElementById('joinCodeInput').value);
+  });
+  document.getElementById('leaveRoomBtn').addEventListener('click', leaveRoom);
+  document.getElementById('copyLinkBtn').addEventListener('click', ()=>{
+    const text = document.getElementById('inviteLink').textContent;
+    const btn = document.getElementById('copyLinkBtn');
+    const done = ()=>{ btn.textContent='Скопировано ✓'; setTimeout(()=>btn.textContent='Скопировать', 1500); };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done).catch(()=>prompt('Скопируйте ссылку:', text));
+    } else {
+      prompt('Скопируйте ссылку:', text);
+    }
+  });
+
+  setupGame();
+
+  // автоподключение, если страница открыта по ссылке-приглашению (?peer=CODE)
+  (function autoJoinFromUrl(){
+    const params = new URLSearchParams(location.search);
+    const r = params.get('peer');
+    if(r){
+      document.getElementById('onlineModeBtn').click();
+      joinRoom(r);
+    }
+  })();
+})();
+</script>
+</body>
+</html>
